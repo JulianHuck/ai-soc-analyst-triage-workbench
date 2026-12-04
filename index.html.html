@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI SOC Analyst Co-Pilot — Alert Triage & SOAR Workbench</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between selection:bg-emerald-500/30 selection:text-emerald-200">
+
+    <!-- Top SOC Header -->
+    <header class="bg-slate-900/95 backdrop-blur-md border-b border-slate-800 sticky top-0 z-40 shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 py-3.5 flex flex-wrap justify-between items-center gap-3">
+            <div class="flex items-center space-x-3">
+                <div class="bg-gradient-to-br from-emerald-400 to-cyan-500 text-slate-950 p-2.5 rounded-2xl shadow-md">
+                    <i class="fa-solid fa-robot text-xl"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-extrabold text-white">AI SOC Analyst Co-Pilot</h1>
+                        <span class="bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold px-2.5 py-0.5 rounded-full">SOC LAB</span>
+                    </div>
+                    <p class="text-xs text-slate-400">Automated SIEM Alert Triage • MITRE ATT&CK Mapping • SOAR Playbook Generator</p>
+                </div>
+            </div>
+
+            <!-- Live SOC Metrics -->
+            <div class="flex items-center space-x-3">
+                <div class="flex items-center space-x-4 bg-slate-950 px-4 py-2 rounded-2xl border border-slate-800 text-xs">
+                    <div>
+                        <span class="text-slate-400 font-semibold">Queue:</span>
+                        <span class="font-extrabold text-rose-400 ml-1" id="open-alerts-count">5 Open</span>
+                    </div>
+                    <div class="h-4 w-px bg-slate-800"></div>
+                    <div>
+                        <span class="text-slate-400 font-semibold">Triaged:</span>
+                        <span class="font-extrabold text-emerald-400 ml-1" id="triaged-count">0 / 5</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main 3-Column SOC Workbench -->
+    <main class="max-w-7xl mx-auto px-4 py-6 w-full flex-grow grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        <!-- Column 1: SIEM Alert Queue (3 Cols) -->
+        <section class="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-3xl p-4 space-y-3 shadow-xl">
+            <div class="flex justify-between items-center px-1">
+                <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <i class="fa-solid fa-bell text-rose-400"></i>
+                    <span>SIEM Alert Queue</span>
+                </h2>
+                <button onclick="resetAllAlerts()" class="text-[11px] text-slate-400 hover:text-white underline cursor-pointer">Reset</button>
+            </div>
+            <div id="alert-queue-list" class="space-y-2.5">
+                <!-- Populated dynamically -->
+            </div>
+        </section>
+
+        <!-- Column 2: Raw Telemetry & Log Inspector (4 Cols) -->
+        <section class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-4 shadow-xl">
+            <div class="flex justify-between items-start gap-2">
+                <div>
+                    <span id="detail-severity" class="inline-block text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border mb-1.5">CRITICAL</span>
+                    <h2 id="detail-title" class="text-base sm:text-lg font-extrabold text-white leading-snug">Select an Alert</h2>
+                </div>
+            </div>
+
+            <!-- Key Indicators Grid -->
+            <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-500 uppercase font-bold">Source IP / Host</div>
+                    <div class="font-mono text-slate-200 font-semibold truncate mt-0.5" id="detail-src">-</div>
+                </div>
+                <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-500 uppercase font-bold">Target Asset / User</div>
+                    <div class="font-mono text-slate-200 font-semibold truncate mt-0.5" id="detail-dst">-</div>
+                </div>
+                <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-500 uppercase font-bold">Log Source</div>
+                    <div class="text-slate-200 font-semibold truncate mt-0.5" id="detail-source">-</div>
+                </div>
+                <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                    <div class="text-[10px] text-slate-500 uppercase font-bold">Timestamp (UTC)</div>
+                    <div class="font-mono text-slate-200 font-semibold truncate mt-0.5" id="detail-time">-</div>
+                </div>
+            </div>
+
+            <!-- Raw JSON / Syslog Payload -->
+            <div class="space-y-1.5">
+                <div class="flex justify-between items-center text-[11px] font-bold text-slate-400">
+                    <span>RAW SIEM TELEMETRY (JSON)</span>
+                    <span class="text-cyan-400 font-mono">Normalized Schema</span>
+                </div>
+                <pre id="detail-raw-log" class="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-[11px] font-mono text-emerald-300 overflow-x-auto leading-relaxed max-h-64 overflow-y-auto"></pre>
+            </div>
+
+            <!-- Trigger AI Triage Button -->
+            <button id="run-ai-btn" onclick="runAiTriage()" class="w-full bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-extrabold py-3.5 px-4 rounded-2xl shadow-lg shadow-emerald-500/20 transition flex items-center justify-center gap-2 text-sm cursor-pointer">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span>Run AI Co-Pilot Triage &amp; Playbook</span>
+            </button>
+        </section>
+
+        <!-- Column 3: AI Co-Pilot Analysis & SOAR Containment (5 Cols) -->
+        <section class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-4 shadow-xl min-h-[480px] flex flex-col justify-between">
+            
+            <!-- Placeholder Before AI Runs -->
+            <div id="ai-empty-state" class="flex-grow flex flex-col items-center justify-center text-center p-6 space-y-3">
+                <div class="w-16 h-16 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center text-2xl text-emerald-400">
+                    <i class="fa-solid fa-brain"></i>
+                </div>
+                <h3 class="text-base font-extrabold text-white">AI Triage Engine Ready</h3>
+                <p class="text-xs text-slate-400 max-w-sm leading-relaxed">
+                    Click <strong>Run AI Co-Pilot Triage &amp; Playbook</strong> to analyze the raw log, classify True vs. False Positive, map MITRE ATT&amp;CK TTPs, and generate automated SOAR containment actions.
+                </p>
+            </div>
+
+            <!-- Loading Spinner State -->
+            <div id="ai-loading-state" class="hidden flex-grow flex flex-col items-center justify-center text-center p-6 space-y-3">
+                <i class="fa-solid fa-circle-notch fa-spin text-3xl text-emerald-400"></i>
+                <div class="text-sm font-bold text-white">Correlating IoCs &amp; Mapping MITRE ATT&amp;CK...</div>
+                <p class="text-xs text-slate-400">Evaluating entity behavior, threat intel reputation, and containment blast radius</p>
+            </div>
+
+            <!-- AI Analysis Output -->
+            <div id="ai-result-state" class="hidden space-y-4">
+                <!-- Verdict & MITRE Badge -->
+                <div class="flex flex-wrap justify-between items-center gap-2 bg-slate-950 p-3.5 rounded-2xl border border-slate-800">
+                    <div>
+                        <div class="text-[10px] uppercase font-bold text-slate-400">AI Triage Verdict</div>
+                        <div id="ai-verdict" class="text-sm font-black text-rose-400">TRUE POSITIVE (98% Confidence)</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-[10px] uppercase font-bold text-slate-400">MITRE ATT&amp;CK</div>
+                        <div id="ai-mitre" class="text-xs font-mono font-bold text-amber-300">T1558.003 • Kerberoasting</div>
+                    </div>
+                </div>
+
+                <!-- Plain-English Executive Summary -->
+                <div class="space-y-1">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider text-cyan-400">1. What Happened (Plain-English Analysis)</div>
+                    <p id="ai-summary" class="text-xs sm:text-sm text-slate-200 leading-relaxed bg-slate-950/60 p-3.5 rounded-2xl border border-slate-800/80"></p>
+                </div>
+
+                <!-- Interactive SOAR Containment Checklist -->
+                <div class="space-y-2">
+                    <div class="flex justify-between items-center">
+                        <span class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">2. Recommended SOAR Playbook Actions</span>
+                        <button onclick="executeAllSoar()" id="soar-exec-btn" class="bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer">
+                            ⚡ Execute SOAR Playbook
+                        </button>
+                    </div>
+                    <div id="ai-soar-steps" class="space-y-1.5 text-xs">
+                        <!-- Dynamically populated SOAR steps -->
+                    </div>
+                </div>
+
+                <!-- Tier-2 Escalation Ticket Note -->
+                <div class="space-y-1.5">
+                    <div class="flex justify-between items-center">
+                        <span class="text-[11px] font-extrabold uppercase tracking-wider text-amber-400">3. Auto-Generated SOC Shift Handoff Note</span>
+                        <button onclick="copyTicketNote()" id="copy-note-btn" class="text-[11px] text-slate-300 hover:text-white bg-slate-800 px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer">
+                            <i class="fa-regular fa-copy mr-1"></i>Copy Note
+                        </button>
+                    </div>
+                    <textarea id="ai-ticket-note" rows="3" readonly class="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-[11px] font-mono text-slate-300 focus:outline-none"></textarea>
+                </div>
+            </div>
+
+        </section>
+
+    </main>
+
+    <script>
+        const socAlerts = [
+            {
+                id: "ALT-1041",
+                severity: "CRITICAL",
+                sevColor: "rose",
+                title: "Anomalous Kerberos TGS Ticket Spike (SPN Enumeration)",
+                src: "10.14.22.89 (WS-FINANCE-04)",
+                dst: "DC01.corp.local (10.14.0.10)",
+                source: "Windows Security Event 4769",
+                time: "2026-11-30 03:14:22",
+                rawLog: {
+                    event_id: 4769,
+                    log_source: "WinEventLog:Security",
+                    account_name: "j.miller@CORP.LOCAL",
+                    source_ip: "10.14.22.89",
+                    service_name: "MSSQLSvc/db-prod-01.corp.local:1433",
+                    ticket_encryption_type: "0x17 (RC4-HMAC)",
+                    tickets_requested_60s: 42,
+                    status: "0x0 (Success)"
+                },
+                aiAnalysis: {
+                    verdict: "TRUE POSITIVE — High Severity (97% Confidence)",
+                    verdictColor: "text-rose-400",
+                    mitre: "T1558.003 • Credential Access: Kerberoasting",
+                    summary: "Standard finance workstation WS-FINANCE-04 requested 42 Service Principal Name (SPN) tickets within 60 seconds using weak legacy RC4-HMAC encryption (0x17). This is a classic Kerberoasting signature where an attacker extracts service tickets to crack service account passwords offline.",
+                    soarSteps: [
+                        "Isolate host WS-FINANCE-04 (10.14.22.89) via EDR network containment",
+                        "Force password reset & revoke active sessions for user j.miller",
+                        "Rotate passwords on targeted SPN service accounts (MSSQLSvc) and enforce AES-256 Kerberos encryption"
+                    ],
+                    ticketNote: "[ESC-TIER2] Confirmed Kerberoasting (MITRE T1558.003) from 10.14.22.89 (user: j.miller). 42 TGS tickets requested with RC4-HMAC (0x17). Host isolated via EDR; credential reset & SPN password rotation initiated."
+                }
+            },
+            {
+                id: "ALT-1042",
+                severity: "HIGH",
+                sevColor: "amber",
+                title: "AWS EC2 Instance Metadata Query from Public Web Tier",
+                src: "172.31.44.12 (web-app-prod-02)",
+                dst: "169.254.169.254 (IMDSv1)",
+                source: "AWS VPC Flow Logs / WAF",
+                time: "2026-11-30 03:41:09",
+                rawLog: {
+                    event_type: "HTTP_OUTBOUND_INTERNAL",
+                    instance_id: "i-09f8a7b6c5d4e3f21",
+                    http_method: "GET",
+                    requested_url: "http://169.254.169.254/latest/meta-data/iam/security-credentials/ProdWebRole",
+                    user_agent: "python-requests/2.31.0",
+                    ingress_trigger: "POST /api/v1/fetch-avatar?url=http://169.254.169.254/..."
+                },
+                aiAnalysis: {
+                    verdict: "TRUE POSITIVE — Active Exploitation (99% Confidence)",
+                    verdictColor: "text-rose-400",
+                    mitre: "T1552.005 • Cloud Instance Metadata API (SSRF)",
+                    summary: "An external attacker exploited a Server-Side Request Forgery (SSRF) flaw in the `/api/v1/fetch-avatar` endpoint, forcing the EC2 web server to query the AWS IMDSv1 metadata endpoint and retrieve temporary IAM role credentials (`ProdWebRole`).",
+                    soarSteps: [
+                        "Revoke active IAM session tokens for role ProdWebRole immediately",
+                        "Block external source IP at AWS WAF and deploy virtual patch blocking internal loopback/link-local URLs",
+                        "Enforce IMDSv2 (session-oriented token requirement) across all EC2 instances"
+                    ],
+                    ticketNote: "[ESC-TIER2] Active SSRF exploiting AWS IMDSv1 on i-09f8a7b6c5d4e3f21. Temporary IAM credentials for ProdWebRole exposed. Revoked IAM tokens, blocked attacker IP on WAF, and scheduled IMDSv2 enforcement."
+                }
+            },
+            {
+                id: "ALT-1043",
+                severity: "HIGH",
+                sevColor: "amber",
+                title: "Impossible Travel & Legacy Auth Bypass Attempt",
+                src: "185.220.101.44 (Frankfurt, DE)",
+                dst: "s.patel@corp.com (Entra ID)",
+                source: "Cloud Identity Sign-In Logs",
+                time: "2026-11-30 04:05:51",
+                rawLog: {
+                    user: "s.patel@corp.com",
+                    previous_login: "Baltimore, US (03:51 UTC)",
+                    current_login: "Frankfurt, DE (04:05 UTC)",
+                    time_delta_minutes: 14,
+                    client_app: "IMAP4 Legacy Client",
+                    mfa_status: "Bypassed (Legacy Protocol)",
+                    ip_reputation: "Tor Exit Node"
+                },
+                aiAnalysis: {
+                    verdict: "TRUE POSITIVE — Account Compromise (95% Confidence)",
+                    verdictColor: "text-rose-400",
+                    mitre: "T1078 • Valid Accounts / Legacy Auth Bypass",
+                    summary: "User s.patel authenticated from Baltimore, US, and 14 minutes later authenticated from a known Tor exit node in Frankfurt, Germany using legacy IMAP4—which bypassed modern Conditional Access MFA prompts.",
+                    soarSteps: [
+                        "Revoke all OAuth/refresh tokens and force password reset for s.patel@corp.com",
+                        "Block legacy authentication protocols (IMAP/POP3/SMTP basic auth) tenant-wide",
+                        "Audit mailbox forwarding rules for unauthorized external auto-forwarding"
+                    ],
+                    ticketNote: "[ESC-TIER2] Impossible travel (14m US->DE via Tor) on s.patel@corp.com using legacy IMAP4 to bypass MFA. Revoked tokens, reset password, and checked inbox rules for persistence."
+                }
+            },
+            {
+                id: "ALT-1044",
+                severity: "MEDIUM",
+                sevColor: "sky",
+                title: "High-Entropy Subdomain DNS Tunneling Beacon",
+                src: "10.14.30.115 (ENG-LAPTOP-19)",
+                dst: "10.14.0.53 -> c2-sync.online-cdn-net.xyz",
+                source: "DNS Resolver Query Logs",
+                time: "2026-11-30 04:22:17",
+                rawLog: {
+                    client_ip: "10.14.30.115",
+                    query_type: "TXT",
+                    query_name: "4a7f9c12e8b031d4f6a9c8e1b2d3f4a5.c2-sync.online-cdn-net.xyz",
+                    queries_per_minute: 180,
+                    domain_age_days: 2,
+                    shannon_entropy: 4.68
+                },
+                aiAnalysis: {
+                    verdict: "TRUE POSITIVE — C2 Covert Channel (92% Confidence)",
+                    verdictColor: "text-rose-400",
+                    mitre: "T1071.004 • Application Layer Protocol: DNS Tunneling",
+                    summary: "ENG-LAPTOP-19 is sending 180 DNS TXT queries per minute to a newly registered domain (2 days old) with high-entropy hex subdomains, indicating covert Command-and-Control or data exfiltration over DNS.",
+                    soarSteps: [
+                        "Sinkhole `online-cdn-net.xyz` on internal DNS resolvers immediately",
+                        "Quarantine ENG-LAPTOP-19 (10.14.30.115) via NAC/EDR for memory & process capture",
+                        "Inspect outbound firewall logs for any secondary C2 fallback channels"
+                    ],
+                    ticketNote: "[ESC-TIER2] Suspected DNS tunneling (T1071.004) from 10.14.30.115 to newly registered domain online-cdn-net.xyz (180 TXT qpm). Domain sinkholed and endpoint quarantined."
+                }
+            },
+            {
+                id: "ALT-1045",
+                severity: "LOW",
+                sevColor: "emerald",
+                title: "Authenticated Vulnerability Scanner SMB Enumeration",
+                src: "10.14.5.20 (NESSUS-SCANNER-01)",
+                dst: "10.14.10.0/24 (App Servers)",
+                source: "Network IDS (Suricata)",
+                time: "2026-11-30 04:30:00",
+                rawLog: {
+                    signature: "ET SCAN Behavioral Unusually Fast SMB/RPC Enumeration",
+                    src_ip: "10.14.5.20",
+                    src_hostname: "NESSUS-SCANNER-01.corp.local",
+                    dst_ports: [135, 139, 445],
+                    scheduled_maintenance_window: true,
+                    change_ticket: "CHG-88412 (Approved)"
+                },
+                aiAnalysis: {
+                    verdict: "FALSE POSITIVE — Authorized Maintenance (99% Confidence)",
+                    verdictColor: "text-emerald-400",
+                    mitre: "Benign Activity • Authorized Vulnerability Assessment",
+                    summary: "The SMB/RPC enumeration burst originates from the corporate Tenable Nessus scanner (10.14.5.20) during an approved weekly credentialed scan window (CHG-88412). No malicious lateral movement occurred.",
+                    soarSteps: [
+                        "Add scanner IP 10.14.5.20 to IDS suppression allow-list for scheduled scan windows",
+                        "Link alert to approved Change Request CHG-88412",
+                        "Close alert as Benign / False Positive"
+                    ],
+                    ticketNote: "[CLOSED-FP] Confirmed authorized credentialed vulnerability scan from NESSUS-SCANNER-01 (10.14.5.20) per CHG-88412. Tuned IDS suppression rule and closed alert."
+                }
+            }
+        ];
+
+        let selectedAlertIdx = 0;
+        let triagedIds = new Set();
+        let completedSoarSteps = new Set();
+
+        function renderAlertQueue() {
+            const list = document.getElementById('alert-queue-list');
+            list.innerHTML = '';
+
+            socAlerts.forEach((alert, idx) => {
+                const isSelected = idx === selectedAlertIdx;
+                const isTriaged = triagedIds.has(alert.id);
+
+                const sevStyles = {
+                    rose: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+                    amber: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+                    sky: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+                    emerald: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                };
+
+                const card = document.createElement('button');
+                card.className = `w-full text-left p-3.5 rounded-2xl border transition space-y-1.5 cursor-pointer ${
+                    isSelected
+                        ? 'bg-slate-950 border-emerald-400 ring-2 ring-emerald-400/20'
+                        : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                }`;
+
+                card.innerHTML = `
+                    <div class="flex justify-between items-center gap-1">
+                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${sevStyles[alert.sevColor]}">${alert.severity}</span>
+                        <span class="text-[10px] font-mono ${isTriaged ? 'text-emerald-400 font-bold' : 'text-slate-500'}">
+                            ${isTriaged ? '✓ TRIAGED' : alert.id}
+                        </span>
+                    </div>
+                    <div class="text-xs font-bold text-white leading-snug line-clamp-2">${alert.title}</div>
+                    <div class="text-[11px] font-mono text-slate-400 truncate">${alert.src}</div>
+                `;
+
+                card.onclick = () => {
+                    selectedAlertIdx = idx;
+                    renderAlertQueue();
+                    loadAlertDetails();
+                };
+
+                list.appendChild(card);
+            });
+
+            document.getElementById('open-alerts-count').textContent = `${socAlerts.length - triagedIds.size} Open`;
+            document.getElementById('triaged-count').textContent = `${triagedIds.size} / ${socAlerts.length}`;
+        }
+
+        function loadAlertDetails() {
+            const alert = socAlerts[selectedAlertIdx];
+
+            const sevBadge = document.getElementById('detail-severity');
+            const sevStyles = {
+                rose: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+                amber: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+                sky: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+                emerald: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+            };
+            sevBadge.textContent = `${alert.severity} • ${alert.id}`;
+            sevBadge.className = `inline-block text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full border mb-1.5 ${sevStyles[alert.sevColor]}`;
+
+            document.getElementById('detail-title').textContent = alert.title;
+            document.getElementById('detail-src').textContent = alert.src;
+            document.getElementById('detail-dst').textContent = alert.dst;
+            document.getElementById('detail-source').textContent = alert.source;
+            document.getElementById('detail-time').textContent = alert.time;
+            document.getElementById('detail-raw-log').textContent = JSON.stringify(alert.rawLog, null, 2);
+
+            if (triagedIds.has(alert.id)) {
+                showAiResults(alert);
+            } else {
+                document.getElementById('ai-empty-state').classList.remove('hidden');
+                document.getElementById('ai-loading-state').classList.add('hidden');
+                document.getElementById('ai-result-state').classList.add('hidden');
+            }
+        }
+
+        function runAiTriage() {
+            const alert = socAlerts[selectedAlertIdx];
+            document.getElementById('ai-empty-state').classList.add('hidden');
+            document.getElementById('ai-result-state').classList.add('hidden');
+            document.getElementById('ai-loading-state').classList.remove('hidden');
+
+            setTimeout(() => {
+                triagedIds.add(alert.id);
+                renderAlertQueue();
+                showAiResults(alert);
+            }, 650);
+        }
+
+        function showAiResults(alert) {
+            document.getElementById('ai-empty-state').classList.add('hidden');
+            document.getElementById('ai-loading-state').classList.add('hidden');
+            document.getElementById('ai-result-state').classList.remove('hidden');
+
+            const verdictEl = document.getElementById('ai-verdict');
+            verdictEl.textContent = alert.aiAnalysis.verdict;
+            verdictEl.className = `text-sm font-black ${alert.aiAnalysis.verdictColor}`;
+
+            document.getElementById('ai-mitre').textContent = alert.aiAnalysis.mitre;
+            document.getElementById('ai-summary').textContent = alert.aiAnalysis.summary;
+            document.getElementById('ai-ticket-note').value = alert.aiAnalysis.ticketNote;
+
+            renderSoarSteps(alert);
+        }
+
+        function renderSoarSteps(alert) {
+            const container = document.getElementById('ai-soar-steps');
+            container.innerHTML = '';
+
+            alert.aiAnalysis.soarSteps.forEach((step, idx) => {
+                const key = `${alert.id}_${idx}`;
+                const done = completedSoarSteps.has(key);
+
+                const btn = document.createElement('button');
+                btn.className = `w-full text-left p-2.5 rounded-xl border transition flex items-start gap-2.5 cursor-pointer ${
+                    done
+                        ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                        : 'bg-slate-950 border-slate-800 hover:border-slate-700 text-slate-200'
+                }`;
+                btn.innerHTML = `
+                    <i class="fa-solid ${done ? 'fa-square-check text-emerald-400' : 'fa-square text-slate-600'} mt-0.5"></i>
+                    <span class="${done ? 'line-through opacity-80' : ''}">${step}</span>
+                `;
+                btn.onclick = () => {
+                    if (done) completedSoarSteps.delete(key);
+                    else completedSoarSteps.add(key);
+                    renderSoarSteps(alert);
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        function executeAllSoar() {
+            const alert = socAlerts[selectedAlertIdx];
+            alert.aiAnalysis.soarSteps.forEach((_, idx) => {
+                completedSoarSteps.add(`${alert.id}_${idx}`);
+            });
+            renderSoarSteps(alert);
+        }
+
+        function copyTicketNote() {
+            const textarea = document.getElementById('ai-ticket-note');
+            textarea.select();
+            document.execCommand('copy');
+            const btn = document.getElementById('copy-note-btn');
+            btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400 mr-1"></i>Copied!';
+            setTimeout(() => {
+                btn.innerHTML = '<i class="fa-regular fa-copy mr-1"></i>Copy Note';
+            }, 1500);
+        }
+
+        function resetAllAlerts() {
+            triagedIds.clear();
+            completedSoarSteps.clear();
+            renderAlertQueue();
+            loadAlertDetails();
+        }
+
+        // Initialize Workbench
+        renderAlertQueue();
+        loadAlertDetails();
+    </script>
+</body>
+</html>
